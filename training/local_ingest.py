@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Zero-cost local CPU Polish video ingestion -> uploads shards directly to Modal Volume.
+"""Zero-cost local CPU diverse Polish webcam/talking-head ingestion -> Modal Volume.
 
-Runs 100% on local CPU (no Modal GPU spend):
-  1. Fetches Polish talking-head chunks from Sejm API (direct HLS) and/or YouTube URLs.
-  2. Transcribes with faster-whisper (small, int8 on CPU) with Polish VAD.
-  3. Extracts Speechless-exact 96x96 grayscale lip & face crops at 25fps via MediaPipe.
-  4. Uploads <hash>.tar + <hash>.index.json directly to Modal Volume `speechless-pl-data:/shards/`
-     and deletes all local temporary files immediately to keep disk usage tiny (<500 MB).
+Pulls diverse everyday conversational Polish from Twitch 'Just Chatting' &
+'Talk Shows & Podcasts' VODs (close-up desk webcams matching MacBook IRL usage,
+male & female speakers, natural everyday Polish — zero YouTube bot blocks!).
+
+Filters strictly for crisp close-up faces (interocular span >= 38 px at 720p)
+and active lip motion, runs Speechless's exact MediaPipe alignment at 25 fps,
+and uploads shards directly to Modal Volume `speechless-pl-data:/shards/`.
 
 Usage:
-    .venv-ingest/bin/python3 training/local_ingest.py --max-chunks 80
+    nice -n 10 .venv-ingest/bin/python3 -u training/local_ingest.py --max-chunks 80
 """
 from __future__ import annotations
 
@@ -40,6 +41,8 @@ from text_norm import normalize_polish
 LIP_REF = [[102.074, 94.272], [156.361, 93.578], [129.004, 135.903], [129.313, 157.823]]
 DATA_VOL = "speechless-pl-data"
 REMOTE_SHARDS_DIR = "/data/shards"
+TWITCH_CLIENT_ID = "kimne78kx3ncx6brgo4mv6wki5h1ko"
+YTDLP_BIN = str(ROOT / ".venv-ingest/bin/yt-dlp")
 
 
 def list_existing_remote_shards() -> set[str]:
@@ -52,85 +55,135 @@ def list_existing_remote_shards() -> set[str]:
     return hashes
 
 
-def expand_sejm_chunks(
-    terms: list[tuple[str, str, str]],
-    chunk_sec: int = 900,
-    chunks_per_session: int = 6,
-    max_chunks: int = 100,
-) -> list[str]:
-    urls: list[str] = []
-    seen: set[str] = set()
-    for term, since, till in terms:
-        api = f"https://api.sejm.gov.pl/sejm/{term}/videos?limit=100&type=posiedzenie&since={since}&till={till}"
+def query_twitch_pl_vods(max_streamers: int = 40, chunks_per_vod: int = 3, chunk_sec: int = 600) -> list[tuple[str, str]]:
+    """Return list of (stable_chunk_id_url, speaker_login) for Polish Just Chatting & Talk Show VODs."""
+    categories = ["Just Chatting", "Talk Shows & Podcasts", "IRL"]
+    vods: list[tuple[str, str, int]] = []
+    seen_vods: set[str] = set()
+
+    for cat in categories:
+        query = (
+            '{ game(name: "' + cat + '") { '
+            f'streams(first: {max_streamers}, options: {{languages: ["PL"]}}) {{ '
+            'edges { node { broadcaster { login videos(first: 2, type: ARCHIVE) { '
+            'edges { node { id lengthSeconds } } } } } } } } }'
+        )
+        req = urllib.request.Request(
+            "https://gql.twitch.tv/gql",
+            data=json.dumps({"query": query}).encode("utf-8"),
+            headers={"Client-Id": TWITCH_CLIENT_ID, "Content-Type": "application/json"},
+        )
         try:
-            with urllib.request.urlopen(api, timeout=30) as resp:
-                sessions = json.loads(resp.read().decode("utf-8"))
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
         except Exception as e:
-            print(f"[local_ingest] failed to query {api}: {e}", flush=True)
+            print(f"[local_ingest] Twitch GQL error for {cat}: {e}", flush=True)
             continue
-        for s in sessions:
-            link = s.get("videoLink")
-            if not link or ".m3u8" not in link:
-                continue
-            for c in range(chunks_per_session):
-                ss = 300 + c * chunk_sec
-                u = f"{link}#ss={ss}&t={chunk_sec}"
-                if u not in seen:
-                    seen.add(u)
-                    urls.append(u)
-                    if len(urls) >= max_chunks:
-                        return urls
-    return urls
+
+        edges = (((data.get("data") or {}).get("game") or {}).get("streams") or {}).get("edges") or []
+        for edge in edges:
+            bc = (edge.get("node") or {}).get("broadcaster") or {}
+            login = bc.get("login", "unknown")
+            for v in (bc.get("videos") or {}).get("edges") or []:
+                node = v.get("node") or {}
+                vid = node.get("id")
+                length = int(node.get("lengthSeconds") or 0)
+                if vid and vid not in seen_vods and length >= 900:
+                    seen_vods.add(vid)
+                    vods.append((vid, login, length))
+
+    # Interleave across different streamers so we get maximum speaker diversity first!
+    chunks: list[tuple[str, str]] = []
+    for c in range(chunks_per_vod):
+        for vid, login, length in vods:
+            # Sample spaced 10-min segments starting after 5 min intro
+            ss = 300 + c * max(chunk_sec, (length - 600) // max(1, chunks_per_vod))
+            if ss + chunk_sec <= length:
+                chunks.append((f"https://www.twitch.tv/videos/{vid}#ss={ss}&t={chunk_sec}", login))
+    return chunks
+
+
+def resolve_hls(url: str) -> tuple[str | None, list[str], list[str]]:
+    base_url, _, frag = url.partition("#")
+    ss_arg, t_arg = [], []
+    for kv in frag.split("&"):
+        if kv.startswith("ss="):
+            ss_arg = ["-ss", kv[3:]]
+        elif kv.startswith("t="):
+            t_arg = ["-t", kv[2:]]
+    if ".m3u8" in base_url:
+        return base_url, ss_arg, t_arg
+    res = subprocess.run(
+        [YTDLP_BIN, "-f", "720p60/720p30/480p30/best[height<=720]", "-g", base_url],
+        capture_output=True, text=True, timeout=60,
+    )
+    for line in res.stdout.splitlines():
+        if line.strip().startswith("http"):
+            return line.strip(), ss_arg, t_arg
+    return None, ss_arg, t_arg
 
 
 def process_chunk(
     video_url: str,
+    speaker: str,
     whisper,
     landmarks_path: Path,
     crop_params: CropParams,
+    min_eye_span_px: float = 38.0,
 ) -> tuple[int, float]:
     vid_hash = hashlib.sha1(video_url.encode("utf-8")).hexdigest()[:12]
+    hls_url, ss_arg, t_arg = resolve_hls(video_url)
+    if not hls_url:
+        print(f"[local_ingest] {vid_hash} ({speaker}): failed to resolve HLS", flush=True)
+        return 0, 0.0
+
     with tempfile.TemporaryDirectory(prefix=f"sp_{vid_hash}_") as td:
         tmp = Path(td)
         raw_mp4 = tmp / "raw.mp4"
         fps25_mp4 = tmp / "video_25fps.mp4"
         audio_wav = tmp / "audio_16k.wav"
 
-        if ".m3u8" in video_url:
-            base_url, _, frag = video_url.partition("#")
-            ss_arg, t_arg = [], []
-            for kv in frag.split("&"):
-                if kv.startswith("ss="):
-                    ss_arg = ["-ss", kv[3:]]
-                elif kv.startswith("t="):
-                    t_arg = ["-t", kv[2:]]
-            dl = subprocess.run(
-                ["ffmpeg", "-y", *ss_arg, "-i", base_url, *t_arg,
-                 "-c", "copy", "-bsf:a", "aac_adtstoasc", str(raw_mp4)],
-                capture_output=True, text=True,
-            )
-        else:
-            dl = subprocess.run(
-                ["yt-dlp", "--no-playlist",
-                 "-f", "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720]",
-                 "--merge-output-format", "mp4", "--max-filesize", "400M",
-                 "-o", str(raw_mp4), video_url],
-                capture_output=True, text=True,
-            )
+        dl = subprocess.run(
+            ["ffmpeg", "-y", "-rw_timeout", "15000000", *ss_arg, "-i", hls_url, *t_arg,
+             "-c", "copy", "-bsf:a", "aac_adtstoasc", str(raw_mp4)],
+            capture_output=True, text=True, timeout=240,
+        )
         if dl.returncode != 0 or not raw_mp4.is_file():
-            print(f"[local_ingest] {vid_hash}: download failed", flush=True)
+            print(f"[local_ingest] {vid_hash} ({speaker}): download failed", flush=True)
+            return 0, 0.0
+
+        # Keep 720p resolution so webcam lip crops are razor-sharp (matching MacBook IRL!)
+        subprocess.run(
+            ["ffmpeg", "-y", "-i", str(raw_mp4), "-r", "25", "-vf", "scale=-2:720",
+             "-an", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "22", str(fps25_mp4)],
+            check=True, capture_output=True, timeout=300,
+        )
+
+        # Fast 8-frame close-up face pre-check BEFORE running Whisper (skips tiny corner cams in ~2s!)
+        probe_cap = cv2.VideoCapture(str(fps25_mp4))
+        probe_total = int(probe_cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        probe_tracker = FaceTracker(landmarks_path)
+        probe_hits = 0
+        try:
+            for p_idx in range(8):
+                probe_cap.set(cv2.CAP_PROP_POS_FRAMES, int((p_idx + 1) * probe_total / 9))
+                ok, frame = probe_cap.read()
+                if not ok:
+                    continue
+                lm = probe_tracker.detect(frame, (p_idx + 1) * 5000)
+                if lm is not None and float(np.linalg.norm(lm[33] - lm[263])) >= min_eye_span_px:
+                    probe_hits += 1
+        finally:
+            probe_tracker.close()
+            probe_cap.release()
+        if probe_hits < 2:
+            print(f"[local_ingest] {vid_hash} ({speaker}): skipped (no close-up facecam in probe: {probe_hits}/8)", flush=True)
             return 0, 0.0
 
         subprocess.run(
-            ["ffmpeg", "-y", "-i", str(raw_mp4), "-r", "25", "-vf", "scale=-2:480",
-             "-an", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "22", str(fps25_mp4)],
-            check=True, capture_output=True,
-        )
-        subprocess.run(
             ["ffmpeg", "-y", "-i", str(raw_mp4), "-ac", "1", "-ar", "16000", "-vn", str(audio_wav)],
-            check=True, capture_output=True,
+            check=True, capture_output=True, timeout=120,
         )
-        # Free raw_mp4 immediately to minimize disk usage
         raw_mp4.unlink(missing_ok=True)
 
         with wave.open(str(audio_wav), "rb") as wf:
@@ -148,12 +201,12 @@ def process_chunk(
             clean = normalize_polish(seg.text)
             if not clean:
                 continue
-            if getattr(seg, "avg_logprob", 0.0) < -0.7 or getattr(seg, "no_speech_prob", 0.0) > 0.5:
+            if getattr(seg, "avg_logprob", 0.0) < -0.65 or getattr(seg, "no_speech_prob", 0.0) > 0.45:
                 continue
             utterances.append((max(0.0, seg.start - 0.12), seg.end + 0.12, clean))
 
         if not utterances:
-            print(f"[local_ingest] {vid_hash}: 0 valid utterances", flush=True)
+            print(f"[local_ingest] {vid_hash} ({speaker}): 0 valid utterances", flush=True)
             return 0, 0.0
 
         cap = cv2.VideoCapture(str(fps25_mp4))
@@ -175,7 +228,7 @@ def process_chunk(
                         continue
 
                     cap.set(cv2.CAP_PROP_POS_FRAMES, f_start)
-                    grays, raw_anchors, mouth_openings = [], [], []
+                    grays, raw_anchors, mouth_openings, eye_spans = [], [], [], []
                     detected = 0
                     monotonic_ts += 5000
                     for _ in range(n_frames):
@@ -189,10 +242,14 @@ def process_chunk(
                             detected += 1
                             raw_anchors.append(anchors(lm))
                             mouth_openings.append(mouth_open(lm))
+                            eye_spans.append(float(np.linalg.norm(lm[33] - lm[263])))
                         else:
                             raw_anchors.append(None)
 
                     if len(grays) < 15 or detected / len(grays) < 0.92:
+                        continue
+                    # Reject tiny blurred corner webcams; keep crisp close-up faces!
+                    if not eye_spans or float(np.median(eye_spans)) < min_eye_span_px:
                         continue
                     if len(mouth_openings) < 10 or (max(mouth_openings) - min(mouth_openings)) < 0.035:
                         continue
@@ -214,7 +271,8 @@ def process_chunk(
 
                     meta = {
                         "key": key,
-                        "video_id": vid_hash,
+                        "video_id": f"tw_{speaker}_{vid_hash}",
+                        "source": "twitch_pl",
                         "text": text,
                         "frames": int(lips.shape[0]),
                         "duration": round(lips.shape[0] / 25.0, 2),
@@ -229,11 +287,10 @@ def process_chunk(
             cap.release()
 
         if not index_entries:
-            print(f"[local_ingest] {vid_hash}: 0 clips passed face/motion filter", flush=True)
+            print(f"[local_ingest] {vid_hash} ({speaker}): 0 clips passed close-up face/motion filter", flush=True)
             return 0, 0.0
 
         meta_local.write_text(json.dumps(index_entries, ensure_ascii=False, indent=2), encoding="utf-8")
-        # Upload directly to Modal Volume (free, zero compute cost!)
         subprocess.run(
             ["modal", "volume", "put", "--force", DATA_VOL, str(shard_local), f"/shards/{vid_hash}.tar"],
             check=True, capture_output=True,
@@ -243,7 +300,7 @@ def process_chunk(
             check=True, capture_output=True,
         )
         secs = sum(e["duration"] for e in index_entries)
-        print(f"[local_ingest] {vid_hash}: uploaded {len(index_entries)} clips ({secs/60:.1f} min)", flush=True)
+        print(f"[local_ingest] {vid_hash} ({speaker}): uploaded {len(index_entries)} clips ({secs/60:.1f} min)", flush=True)
         return len(index_entries), secs
 
 
@@ -251,7 +308,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--max-chunks", type=int, default=80)
     ap.add_argument("--whisper-model", default="small")
-    ap.add_argument("--cpu-threads", type=int, default=6)
+    ap.add_argument("--cpu-threads", type=int, default=4)
     ap.add_argument("--landmarks", type=Path, default=ROOT / "training/landmarks.task")
     args = ap.parse_args()
 
@@ -260,15 +317,13 @@ def main() -> None:
     existing = list_existing_remote_shards()
     print(f"[local_ingest] {len(existing)} shards already on Modal Volume", flush=True)
 
-    # Pull older Sejm term10 (2023-11 to 2024-05) and term9 (2022-2023) so we add NEW sessions!
-    terms = [
-        ("term10", "2023-11-01", "2024-05-31"),
-        ("term9", "2022-06-01", "2023-10-31"),
-        ("term10", "2024-06-01", "2025-12-31"),
-    ]
-    candidates = expand_sejm_chunks(terms, chunk_sec=900, chunks_per_session=6, max_chunks=args.max_chunks * 3)
-    todo = [u for u in candidates if hashlib.sha1(u.encode("utf-8")).hexdigest()[:12] not in existing][:args.max_chunks]
-    print(f"[local_ingest] queued {len(todo)} new chunks (0$ Modal GPU!)", flush=True)
+    candidates = query_twitch_pl_vods(max_streamers=40, chunks_per_vod=3, chunk_sec=600)
+    todo = [
+        (u, spk) for u, spk in candidates
+        if hashlib.sha1(u.encode("utf-8")).hexdigest()[:12] not in existing
+    ][:args.max_chunks]
+    speakers = sorted({spk for _, spk in todo})
+    print(f"[local_ingest] queued {len(todo)} Polish Twitch webcam chunks across {len(speakers)} speakers (0$ Modal!)", flush=True)
 
     whisper = WhisperModel(args.whisper_model, device="cpu", compute_type="int8", cpu_threads=args.cpu_threads)
     crop_params = CropParams(
@@ -282,14 +337,14 @@ def main() -> None:
 
     total_clips = 0
     total_secs = 0.0
-    for i, url in enumerate(todo, start=1):
+    for i, (url, spk) in enumerate(todo, start=1):
         try:
-            c, s = process_chunk(url, whisper, args.landmarks, crop_params)
+            c, s = process_chunk(url, spk, whisper, args.landmarks, crop_params)
             total_clips += c
             total_secs += s
-            print(f"[local_ingest] progress {i}/{len(todo)} | cumulative new: {total_clips} clips ({total_secs/3600:.2f} h)", flush=True)
+            print(f"[local_ingest] progress {i}/{len(todo)} | cumulative new webcam PL: {total_clips} clips ({total_secs/3600:.2f} h)", flush=True)
         except Exception as e:
-            print(f"[local_ingest] error on chunk {i}: {type(e).__name__}: {e}", flush=True)
+            print(f"[local_ingest] error on chunk {i} ({spk}): {type(e).__name__}: {e}", flush=True)
 
 
 if __name__ == "__main__":
