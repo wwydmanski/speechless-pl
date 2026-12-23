@@ -22,6 +22,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import urllib.request
 import wave
 
@@ -127,6 +128,7 @@ def process_chunk(
     ss: int,
     chunk_sec: int,
     whisper,
+    whisper_lock: threading.Lock,
     landmarks_path: Path,
     crop_params: CropParams,
     shards_dir: Path,
@@ -169,9 +171,11 @@ def process_chunk(
             audio_np = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
         audio_wav.unlink(missing_ok=True)
 
-        segments, _ = whisper.transcribe(
-            audio_np, language="pl", beam_size=5, vad_filter=True, word_timestamps=False
-        )
+        with whisper_lock:
+            segments, _ = whisper.transcribe(
+                audio_np, language="pl", beam_size=5, vad_filter=True, word_timestamps=False
+            )
+            segments = list(segments)
         utterances = []
         for seg in segments:
             dur = seg.end - seg.start
@@ -279,6 +283,7 @@ def main() -> None:
     ap.add_argument("--chunk-sec", type=int, default=600)
     ap.add_argument("--min-eye-span", type=float, default=38.0)
     ap.add_argument("--whisper-model", default="large-v3-turbo")
+    ap.add_argument("--workers", type=int, default=8)
     args = ap.parse_args()
 
     from faster_whisper import WhisperModel
@@ -307,6 +312,7 @@ def main() -> None:
                 jobs.append((vid, login, hls, ss))
 
     whisper = WhisperModel(args.whisper_model, device="cuda", compute_type="float16")
+    whisper_lock = threading.Lock()
     crop_params = CropParams(
         size=96,
         lip_reference=np.asarray(LIP_REF, dtype=np.float32),
@@ -318,18 +324,34 @@ def main() -> None:
 
     total_clips = 0
     total_secs = 0.0
-    for i, (vid, login, hls, ss) in enumerate(jobs, start=1):
+    done = 0
+    stop_event = threading.Event()
+
+    def run_one(job):
+        if stop_event.is_set():
+            return 0, 0.0
+        vid, login, hls, ss = job
         try:
-            c, s = process_chunk(vid, login, hls, ss, args.chunk_sec, whisper,
-                                 args.landmarks, crop_params, args.shards_dir, args.min_eye_span)
-            total_clips += c
-            total_secs += s
-            print(f"[ingest] {i}/{len(jobs)} | cumulative webcam PL: {total_clips} clips ({total_secs/3600:.2f} h / {args.target_hours:.1f} h)", flush=True)
-            if total_secs / 3600.0 >= args.target_hours:
-                print("[ingest] reached target hours!", flush=True)
-                break
+            return process_chunk(
+                vid, login, hls, ss, args.chunk_sec, whisper, whisper_lock,
+                args.landmarks, crop_params, args.shards_dir, args.min_eye_span,
+            )
         except Exception as e:
             print(f"[ingest] error on {vid} ({login}): {type(e).__name__}: {e}", flush=True)
+            return 0, 0.0
+
+    with ThreadPoolExecutor(max_workers=args.workers) as ex:
+        futs = [ex.submit(run_one, job) for job in jobs]
+        for fut in as_completed(futs):
+            c, s = fut.result()
+            done += 1
+            total_clips += c
+            total_secs += s
+            if c > 0 or done % 10 == 0:
+                print(f"[ingest] {done}/{len(jobs)} | cumulative webcam PL: {total_clips} clips ({total_secs/3600:.2f} h / {args.target_hours:.1f} h)", flush=True)
+            if total_secs / 3600.0 >= args.target_hours and not stop_event.is_set():
+                print("[ingest] reached target hours! Stopping remaining jobs...", flush=True)
+                stop_event.set()
 
 
 if __name__ == "__main__":
