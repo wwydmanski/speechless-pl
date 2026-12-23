@@ -22,7 +22,7 @@ final class PracticeCorpusTests: XCTestCase {
     }
 
     func testStableV1LabelsWithoutFixedAnchorsOrSlots() {
-        XCTAssertEqual(PracticeCorpus.version, "en-GB-v1")
+        XCTAssertEqual(PracticeCorpus.version, "pl-PL-v1")
         let labels = PracticeCorpus.all.map(\.id)
         XCTAssertEqual(labels, ["a01","a02"] + ["p","v","n","c"].flatMap { prefix in
             (1...16).map { prefix + String(format: "%02d", $0) }

@@ -5,7 +5,7 @@ name=Speechless
 bundle="$PWD/dist/$name.app"
 mode="${1:-run}"
 exe=SpeechlessHUD
-flare_assets="${SPEECHLESS_FLARE_DIR:-$PWD/.build/flare-large-mit}"
+flare_assets="${SPEECHLESS_FLARE_DIR:-$PWD/.build/flare-large-pl}"
 if [[ ! -f "$flare_assets/manifest.json" ]]; then
   echo "Prepare FLARE first. See the developer build instructions in README.md." >&2
   exit 1
@@ -29,8 +29,13 @@ if [[ "$mode" == --release-layout ]]; then
 fi
 cp -R Engine/. "$bundle/Contents/Resources/Engine/"
 mkdir -p "$bundle/Contents/Resources/FLARE"
-for asset in LICENSE manifest.json decoder.safetensors encoder.safetensors landmarks.task english.model english.onnx; do
+for asset in LICENSE manifest.json decoder.safetensors encoder.safetensors landmarks.task; do
   cp "$flare_assets/$asset" "$bundle/Contents/Resources/FLARE/$asset"
+done
+for opt in dict.wrd.txt polish.model polish.onnx english.model english.onnx flare.sha256; do
+  if [[ -f "$flare_assets/$opt" ]]; then
+    cp "$flare_assets/$opt" "$bundle/Contents/Resources/FLARE/$opt"
+  fi
 done
 python3 -B script/convert_flare.py --verify --out "$bundle/Contents/Resources/FLARE"
 find "$bundle/Contents/Resources/Engine" -type f \( -name '*.pyc' -o -name .DS_Store \) -delete
@@ -54,7 +59,7 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
 <key>CFBundleShortVersionString</key><string>0.13.2</string>
 <key>SpeechlessDisplayVersion</key><string>0.13.2-research-preview</string>
 <key>CFBundleVersion</key><string>24</string>
-<key>CFBundleDevelopmentRegion</key><string>en</string>
+<key>CFBundleDevelopmentRegion</key><string>pl</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
 <key>LSMultipleInstancesProhibited</key><true/>
 <key>LSMinimumSystemVersion</key><string>14.0</string>

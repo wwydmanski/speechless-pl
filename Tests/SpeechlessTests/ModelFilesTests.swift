@@ -9,9 +9,10 @@ final class ModelFilesTests: XCTestCase {
         }
         let directory = URL(fileURLWithPath: folder, isDirectory: true)
         let expected: Set<String> = ["manifest.json", "LICENSE", "encoder.safetensors",
-                                     "decoder.safetensors", "landmarks.task", "english.model", "english.onnx"]
+                                     "decoder.safetensors", "dict.wrd.txt", "landmarks.task",
+                                     "polish.model", "polish.onnx"]
         let files = try FileManager.default.contentsOfDirectory(atPath: directory.path)
-        XCTAssertEqual(Set(files.filter { !$0.hasPrefix(".") }), expected)
+        XCTAssertEqual(Set(files.filter { !$0.hasPrefix(".") && $0 != "flare.sha256" && $0 != "README.md" }), expected)
         for name in expected {
             let file = directory.appending(path: name)
             let values = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
@@ -21,7 +22,8 @@ final class ModelFilesTests: XCTestCase {
         }
         let manifest = try Data(contentsOf: directory.appending(path: "manifest.json"))
         let info = try XCTUnwrap(JSONSerialization.jsonObject(with: manifest) as? [String: Any])
-        XCTAssertEqual(info["name"] as? String, "flare-large-mit")
+        XCTAssertEqual(info["name"] as? String, "flare-large-pl")
+        XCTAssertEqual(info["language"] as? String, "pl")
         XCTAssertEqual(info["decoder"] as? String, "small")
     }
 }

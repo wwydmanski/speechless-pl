@@ -136,7 +136,7 @@ final class SpeechlessApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !replayMode && testDir == nil && (firstRun || !permissionsReady || CommandLine.arguments.contains("--practice")) {
             openPractice()
         } else {
-            hud.display("Speechless","Getting ready…",tone:.busy)
+            hud.display("Speechless PL","Przygotowywanie…",tone:.busy)
         }
     }
     func applicationDidBecomeActive(_ notification: Notification) {
@@ -205,15 +205,15 @@ final class SpeechlessApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hint()
     }
     private func hint() {
-        if replayMode {hud.display("Speechless","Video preview",seconds:2);return}
+        if replayMode {hud.display("Speechless","Podgląd wideo",seconds:2);return}
         if needsAX {
-            hud.display("Allow Speechless in Accessibility","Right Option and automatic paste",tone:.warning,seconds:6)
+            hud.display("Zezwól Speechless w Dostępności","Prawy Option i automatyczne wklejanie",tone:.warning,seconds:6)
         } else if pendingRight {
-            hud.display(shortcut.error ?? "Right Option disconnected","Check the Speechless menu",tone:.warning,seconds:6)
+            hud.display(shortcut.error ?? "Prawy Option odłączony","Sprawdź menu Speechless",tone:.warning,seconds:6)
         } else if needsCamera {
-            hud.display("Right Option connected","Allow camera access in the Speechless menu",seconds:5)
+            hud.display("Prawy Option połączony","Zezwól na dostęp do kamery w menu Speechless",seconds:5)
         } else {
-            hud.display("Hold Right Option","Double-tap for hands-free · Esc to cancel", seconds:4)
+            hud.display("Przytrzymaj Prawy Option","Kliknij dwukrotnie bez rąk · Esc anuluje", seconds:4)
         }
     }
     private func arm(at time:Double) {
@@ -326,7 +326,7 @@ final class SpeechlessApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         DispatchQueue.main.asyncAfter(deadline:.now()+0.40) { [weak self] in
             guard let self,self.session==token,self.waiting else{return}
             let draft=self.studio.phrases.isEmpty ? "" : self.previousTitle
-            self.hud.display(draft.isEmpty ? "Finishing…" : draft,"Refining · Esc to cancel",tone:.busy)
+            self.hud.display(draft.isEmpty ? "Kończenie…" : draft,"Dopracowywanie · Esc anuluje",tone:.busy)
         }
         timeout()
     }
@@ -489,7 +489,7 @@ final class SpeechlessApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         guard !text.isEmpty else {
             paste.cancel()
-            hud.display("No phrase detected","Hold Right Option and wait for “Speak now”",seconds:2)
+            hud.display("Nie wykryto wypowiedzi","Przytrzymaj Prawy Option i poczekaj na „Mów teraz”",seconds:2)
             return
         }
         if demo {
@@ -571,13 +571,13 @@ extension SpeechlessApp {
             item(menu,"Show installed app in Finder",#selector(revealApp))
         }
         menu.addItem(.separator())
-        item(menu,"Sound effects",#selector(toggleSound),checked:soundEnabled)
-        item(menu,"Trackpad haptics",#selector(toggleHaptics),checked:haptics.enabled)
-            .toolTip="One tap when ready, one when you finish, two on cancel. Rest a finger on a Force Touch trackpad."
-        item(menu,"Automatic punctuation",canChangePunctuation ? #selector(togglePunctuation) : nil,checked:prefs.automaticPunctuation)
-            .toolTip="Add capitals and punctuation to live captions and finished dictation on this Mac."
-        item(menu,"Paste when finished",#selector(togglePaste),checked:prefs.bool(forKey:"pasteOnRelease"))
-        let settings=submenu(menu,"Settings")
+        item(menu,"Efekty dźwiękowe",#selector(toggleSound),checked:soundEnabled)
+        item(menu,"Haptyka gładzika",#selector(toggleHaptics),checked:haptics.enabled)
+            .toolTip="Jedno stuknięcie po gotowości, jedno po zakończeniu, dwa przy anulowaniu."
+        item(menu,"Automatyczna interpunkcja",canChangePunctuation ? #selector(togglePunctuation) : nil,checked:prefs.automaticPunctuation)
+            .toolTip="Dodaje wielkie litery i znaki interpunkcyjne lokalnie na tym Macu."
+        item(menu,"Wklej po zakończeniu",#selector(togglePaste),checked:prefs.bool(forKey:"pasteOnRelease"))
+        let settings=submenu(menu,"Ustawienia")
         if Bundle.main.url(forResource:"Acknowledgements",withExtension:"txt") != nil {
             item(settings,"Acknowledgements",#selector(openAcknowledgements))
         }
@@ -594,9 +594,9 @@ extension SpeechlessApp {
         }
         item(settings,"Restart reader",#selector(restartReader))
         menu.addItem(.separator())
-        if !started && !waiting && studio.ready && practice?.session.busy != true {item(menu,"Read video…",#selector(readVideo))}
+        if !started && !waiting && studio.ready && practice?.session.busy != true {item(menu,"Odczytaj wideo…",#selector(readVideo))}
         menu.addItem(.separator())
-        item(menu,"Quit Speechless",#selector(quit)).keyEquivalent="q"
+        item(menu,"Zakończ Speechless",#selector(quit)).keyEquivalent="q"
     }
     @objc private func showHint(){hint()}
     @objc private func restartReader(){

@@ -31,6 +31,7 @@ class FlareModel:
         model_dir = Path(model_dir)
         self.manifest = json.loads((model_dir / "manifest.json").read_text(encoding="utf-8"))
         self.name = self.manifest["name"]
+        self.language = self.manifest.get("language", "en")
         self.preprocess = self.manifest["preprocess"]
         self.device = device
         on_gpu = device.startswith("cuda")
@@ -47,7 +48,8 @@ class FlareModel:
         self.decoder = SmallDecoder(vocab=sd["embed_tokens.weight"].shape[0])
         self.decoder.load_state_dict(sd)
         self.decoder.to(device=device, dtype=self.dtype).eval()
-        self.symbols = load_symbols(HERE / "dict.wrd.txt")
+        vocab_path = model_dir / "dict.wrd.txt"
+        self.symbols = load_symbols(vocab_path if vocab_path.is_file() else HERE / "dict.wrd.txt")
         self.beam = beam or 10
 
     @torch.no_grad()

@@ -17,7 +17,7 @@ struct Onboarding: View {
                 if !session.readerReady && !session.readerFailed {
                     HStack(spacing: 7) {
                         ProgressView().controlSize(.small)
-                        Text("Getting ready…").font(.system(size: 12))
+                        Text("Przygotowywanie…").font(.system(size: 12))
                     }
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
@@ -82,8 +82,8 @@ struct SetupAccess: Equatable {
 
     var pane: String? {
         switch step {
-        case .accessibility: return "Accessibility"
-        case .inputMonitoring: return "Input Monitoring"
+        case .accessibility: return "Dostępność"
+        case .inputMonitoring: return "Monitorowanie wprowadzania"
         default: return nil
         }
     }
@@ -93,23 +93,23 @@ struct SetupAccess: Equatable {
     }
 
     var action: String {
-        if let pane { return "Open \(pane) Settings" }
-        if step == .reconnect { return "Check Right Option" }
-        if step == .ready { return "Continue" }
-        return camera == .notDetermined ? "Allow camera access" : "Open camera settings"
+        if let pane { return "Otwórz ustawienia: \(pane)" }
+        if step == .reconnect { return "Sprawdź Prawy Option" }
+        if step == .ready { return "Kontynuuj" }
+        return camera == .notDetermined ? "Zezwól na dostęp do kamery" : "Otwórz ustawienia kamery"
     }
 
     var instruction: String {
         switch step {
-        case .accessibility: return "Speechless uses this to detect Right Option and paste where you type."
-        case .inputMonitoring: return "This lets Speechless detect Right Option while you use other apps."
-        case .reconnect: return "Accessibility is on. Check the shortcut to continue."
-        case .ready: return "All permissions are on."
+        case .accessibility: return "Speechless potrzebuje tego dostępu, aby wykrywać Prawy Option i wklejać tekst."
+        case .inputMonitoring: return "Pozwala wykrywać Prawy Option podczas pracy w innych aplikacjach."
+        case .reconnect: return "Dostępność jest włączona. Sprawdź skrót, aby kontynuować."
+        case .ready: return "Wszystkie uprawnienia są włączone."
         case .camera:
             switch camera {
-            case .notDetermined: return "Click Allow when macOS asks for camera access."
-            case .restricted: return "Camera access is restricted on this Mac. Check with your administrator."
-            default: return "In Privacy & Security → Camera, turn on Speechless."
+            case .notDetermined: return "Kliknij Zezwól, gdy macOS poprosi o dostęp do kamery."
+            case .restricted: return "Dostęp do kamery jest ograniczony na tym Macu. Skontaktuj się z administratorem."
+            default: return "W Prywatność i ochrona → Aparat włącz aplikację Speechless."
             }
         }
     }
@@ -150,7 +150,7 @@ struct SetupAccessView: View {
 
     private func guidance(for pane: String) -> some View {
         Group {
-            Text("Allow \(pane).")
+            Text("Zezwól na: \(pane).")
                 .font(.system(size: 36, weight: .semibold)).tracking(-1)
                 .accessibilityAddTraits(.isHeader)
             Text(access.instruction)
@@ -227,17 +227,17 @@ struct SetupAccessView: View {
             Button(access.action, action: enable)
                 .buttonStyle(.plain).font(.system(size: 14, weight: .medium))
                 .padding(.horizontal, 8)
-            Button("Next", action: recheck)
+            Button("Dalej", action: recheck)
                 .buttonStyle(SetupAction()).keyboardShortcut(.defaultAction)
         }
     }
 
     private var remainingAccess: some View {
         Group {
-            Text(access.step == .camera ? "Camera access." : "Right Option.")
+            Text(access.step == .camera ? "Dostęp do kamery." : "Prawy Option.")
                 .font(.system(size: 36, weight: .semibold)).tracking(-1)
                 .accessibilityAddTraits(.isHeader)
-            Text("Your Mac reads your lips locally. The microphone stays off.")
+            Text("Twój Mac czyta z ruchu warg lokalnie. Mikrofon pozostaje wyłączony.")
                 .font(.system(size: 15)).foregroundStyle(Color(white: 0.76))
                 .padding(.top, 9).padding(.bottom, 31)
             VStack(spacing: 0) {

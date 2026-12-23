@@ -1,0 +1,6 @@
+{
+  "_comment": "Polish talking-head sources. 'sejm:term10:since:till:chunk_sec:chunks_per_session' pulls direct HLS streams from api.sejm.gov.pl (hundreds of unique Polish speakers, frontal podium camera, zero YouTube bot blocks).",
+  "sources": [
+    "sejm:term10:2024-01-01:2025-12-31:900:6"
+  ]
+}

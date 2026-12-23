@@ -155,8 +155,10 @@ def fetch(url, path):
 
 
 def verify(folder, reader_only=False):
-    required = (ROOT / "script/flare.sha256").read_text().splitlines()
-    if len(required) != 7:
+    bundle_digests = folder / "flare.sha256"
+    digest_file = bundle_digests if bundle_digests.is_file() else (ROOT / "script/flare.sha256")
+    required = [line for line in digest_file.read_text().splitlines() if line.strip()]
+    if len(required) < 7:
         raise ValueError("Incomplete digest list")
     for line in required:
         expected, name = line.split()

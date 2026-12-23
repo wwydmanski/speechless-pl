@@ -34,15 +34,15 @@ struct PracticeView: View {
     private var exercise: some View {
         VStack(spacing: 0) {
             ZStack {
-                Text(guided ? "Practice" : "Playground").font(.system(size: 15, weight: .semibold))
+                Text(guided ? "Ćwiczenie" : "Piaskownica").font(.system(size: 15, weight: .semibold))
                 HStack {
                     Spacer()
                     if guided {
-                        Button("Skip", action: session.skip)
+                        Button("Pomiń", action: session.skip)
                             .buttonStyle(.plain).foregroundStyle(secondary)
-                            .accessibilityHint("Discard this practice set and close the window.")
+                            .accessibilityHint("Odrzuć ten zestaw ćwiczeń i zamknij okno.")
                     } else {
-                        Button("Done") { session.onClose?() }
+                        Button("Gotowe") { session.onClose?() }
                             .buttonStyle(.plain).foregroundStyle(secondary).disabled(session.busy)
                     }
                 }.padding(.trailing, 25)
@@ -81,7 +81,7 @@ struct PracticeView: View {
                         session.start()
                     } label: {
                         HStack(spacing: 7) {
-                            Text("Practise six phrases")
+                            Text("Poćwicz sześć zdań")
                             Image(systemName: "arrow.right").font(.system(size: 11, weight: .semibold))
                         }.font(.system(size: 14, weight: .medium))
                     }.buttonStyle(.plain).disabled(session.busy)
@@ -101,67 +101,67 @@ struct PracticeView: View {
                         .frame(width: 20, height: 3)
                 }
             }
-            Text("\(session.index + 1) of \(session.phrases.count)")
+            Text("\(session.index + 1) z \(session.phrases.count)")
                 .font(.system(size: 12, weight: .medium)).monospacedDigit().foregroundStyle(secondary)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Phrase \(session.index + 1) of \(session.phrases.count)")
+        .accessibilityLabel("Zdanie \(session.index + 1) z \(session.phrases.count)")
         .animation(animation, value: session.index)
     }
 
     private var headline: String {
         if guided { return session.phrase.text }
-        if session.transcript.isEmpty { return "Say anything." }
+        if session.transcript.isEmpty { return "Powiedz cokolwiek." }
         let text = session.transcript
         if text.count <= 108 { return text }
         return "…" + text.suffix(106)
     }
 
     private var detail: String {
-        if session.readerFailed { return "The local reader stopped." }
+        if session.readerFailed { return "Lokalny czytnik zatrzymał się." }
         if !session.message.isEmpty && !session.processing { return session.message }
-        if session.processing { return guided ? "Checking the phrase…" : "Finishing your words…" }
-        if starting { return "Wait for the red flash." }
-        if ready { return guided ? "Say the phrase, then pause." : "Release Right Option when you’re finished." }
-        if session.matched { return "That matched. Here’s the next one." }
-        if guided { return "Wait for the red flash, then say this phrase very quietly." }
-        if !session.transcript.isEmpty { return "Try another sentence, or practise with a prompt." }
-        return "Wait for the red flash, then speak very quietly and naturally."
+        if session.processing { return guided ? "Sprawdzanie zdania…" : "Kończenie transkrypcji…" }
+        if starting { return "Poczekaj na czerwony błysk." }
+        if ready { return guided ? "Powiedz zdanie i zrób pauzę." : "Puść Prawy Option, gdy skończysz." }
+        if session.matched { return "Zgadza się! Oto kolejne zdanie." }
+        if guided { return "Poczekaj na czerwony błysk, a następnie powiedz to zdanie bardzo cicho." }
+        if !session.transcript.isEmpty { return "Spróbuj kolejnego zdania lub poćwicz z podpowiedzią." }
+        return "Poczekaj na czerwony błysk, a następnie mów cicho i naturalnie."
     }
 
     @ViewBuilder private var status: some View {
         if session.needsPermission {
-            Button("Enable access") { session.onPermissions?() }.buttonStyle(PracticeButton())
+            Button("Włącz dostęp") { session.onPermissions?() }.buttonStyle(PracticeButton())
         } else if session.readerFailed {
-            Button("Restart reader") { session.onRestart?() }.buttonStyle(PracticeButton())
+            Button("Uruchom ponownie") { session.onRestart?() }.buttonStyle(PracticeButton())
         } else if session.processing || !session.readerReady || starting {
             HStack(spacing: 10) {
                 ProgressView().controlSize(.small)
-                Text(session.processing ? (session.needsRelease ? "Release Right Option" : "Reading…")
-                     : session.cue?.title ?? "Getting ready…")
+                Text(session.processing ? (session.needsRelease ? "Puść Prawy Option" : "Czytanie…")
+                     : session.cue?.title ?? "Przygotowywanie…")
             }.fontWeight(.medium)
         } else if ready {
             HStack(spacing: 9) {
                 Circle().fill(Color(red: 1, green: 0.26, blue: 0.24)).frame(width: 8, height: 8)
-                Text("Speak now").font(.system(size: 16, weight: .semibold))
+                Text("Mów teraz").font(.system(size: 16, weight: .semibold))
             }
         } else if session.needsRelease {
-            Text("Release Right Option").fontWeight(.medium)
+            Text("Puść Prawy Option").fontWeight(.medium)
         } else {
             HStack(spacing: 8) {
-                Text("Hold")
-                Text("Right Option ⌥")
+                Text("Przytrzymaj")
+                Text("Prawy Option ⌥")
                     .font(.system(size: 15, weight: .semibold))
                     .padding(.horizontal, 11).padding(.vertical, 6)
                     .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 7))
                     .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(.white.opacity(0.24)))
                     .shadow(color: .black.opacity(0.28), radius: 2, y: 2)
-                if session.recordsClip { Text("to record and share") }
-                else if needsRetry { Text("to try again") }
+                if session.recordsClip { Text("aby nagrać i wysłać") }
+                else if needsRetry { Text("aby spróbować ponownie") }
             }.font(.system(size: 16, weight: .medium))
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(session.recordsClip ? "Hold Right Option to record and share" :
-                                    needsRetry ? "Hold Right Option to try again" : "Hold Right Option")
+                .accessibilityLabel(session.recordsClip ? "Przytrzymaj Prawy Option, aby nagrać i wysłać" :
+                                    needsRetry ? "Przytrzymaj Prawy Option, aby spróbować ponownie" : "Przytrzymaj Prawy Option")
         }
     }
 
@@ -172,13 +172,13 @@ struct PracticeView: View {
             if session.sending {
                 HStack(spacing: 10) {
                     ProgressView().controlSize(.small)
-                    Text("Sharing six clips…").fontWeight(.medium)
+                    Text("Wysyłanie sześciu klipów…").fontWeight(.medium)
                 }
             } else {
-                Text("Sharing didn’t finish.").font(.system(size: 28, weight: .semibold))
+                Text("Wysyłanie nie powiodło się.").font(.system(size: 28, weight: .semibold))
                 Text(session.message).foregroundStyle(secondary).lineSpacing(3).frame(width: 450)
-                Button("Retry", action: session.retryUpload).buttonStyle(PracticeButton())
-                Button("Skip", action: session.skip).buttonStyle(.plain).foregroundStyle(secondary)
+                Button("Ponów", action: session.retryUpload).buttonStyle(PracticeButton())
+                Button("Pomiń", action: session.skip).buttonStyle(.plain).foregroundStyle(secondary)
             }
         }
     }
@@ -187,15 +187,15 @@ struct PracticeView: View {
         VStack(spacing: 0) {
             Spacer()
             PracticeLips(pose: .rest, active: false, warming: false).frame(width: 272, height: 108)
-            Text("You’re all set.")
+            Text("Wszystko gotowe.")
                 .font(.system(size: 37, weight: .semibold)).tracking(-1.2).padding(.top, 18)
-            Text(session.page == .finished ? "Speechless received all six clips. Thanks for helping train it." : "Six phrases matched on this Mac. No clips were sent.")
+            Text(session.page == .finished ? "Speechless otrzymał wszystkie sześć klipów. Dziękujemy za pomoc w treningu." : "Sześć zdań rozpoznano poprawnie na tym Macu. Nie wysłano żadnych klipów.")
                 .font(.system(size: 16)).foregroundStyle(secondary).padding(.top, 10)
-            Button(session.needsRelease ? "Release Right Option" : "Done") { session.onClose?() }
+            Button(session.needsRelease ? "Puść Prawy Option" : "Gotowe") { session.onClose?() }
                 .buttonStyle(PracticeButton()).keyboardShortcut(.defaultAction)
                 .padding(.top, 32).disabled(session.needsRelease)
             Spacer()
-            Text("Hold Right Option to dictate. Double-tap for hands-free. Esc cancels.")
+            Text("Przytrzymaj Prawy Option, aby dyktować. Kliknij dwukrotnie dla trybu bez użycia rąk. Esc anuluje.")
                 .font(.system(size: 12)).foregroundStyle(muted).padding(.bottom, 24)
         }
     }

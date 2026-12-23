@@ -1,4 +1,5 @@
 .build/
+.venv-ingest/
 dist/
 .DS_Store
 __pycache__/
@@ -32,6 +33,7 @@ Reports/
 *.ndjson
 *.csv
 *.json
+!training/polish_sources.json
 *.sqlite*
 *.db
 *.tsv
@@ -45,7 +47,8 @@ Reports/
 *.dmg
 *.mp4
 *.mov
-*.jsonl
+*.json
+!training/polish_sources.jsonl
 *.zip
 *.onnx
 *.safetensors

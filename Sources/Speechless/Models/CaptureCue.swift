@@ -6,11 +6,11 @@ enum CaptureCue: Equatable {
     var ready: Bool { self == .recording }
     var title: String {
         switch self {
-        case .warming: return "Wait · Loading reader"
-        case .starting: return "Wait · Starting camera"
-        case .finding: return "Wait · Finding your face"
-        case .position: return "Face the camera"
-        case .recording: return "Speak now"
+        case .warming: return "Chwileczkę · Ładowanie modelu"
+        case .starting: return "Chwileczkę · Uruchamianie kamery"
+        case .finding: return "Chwileczkę · Szukam twarzy"
+        case .position: return "Spójrz w kamerę"
+        case .recording: return "Mów teraz"
         }
     }
     var color: Color {

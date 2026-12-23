@@ -19,6 +19,21 @@ class PunctuationTests(unittest.TestCase):
                          "Is iOS 19 on my iPhone?")
         self.assertEqual(safe_result("keep 03a", "Keep 03A."), "Keep 03a.")
 
+    def test_polish_diacritics_case_and_punctuation(self):
+        self.assertEqual(
+            safe_result("cześć czy możemy przełożyć spotkanie na piątek",
+                        "Cześć, czy możemy przełożyć spotkanie na piątek?"),
+            "Cześć, czy możemy przełożyć spotkanie na piątek?",
+        )
+        self.assertEqual(
+            safe_result("łódź gdańsk wrocław źródło żółć",
+                        "Łódź, Gdańsk, Wrocław, źródło, żółć."),
+            "Łódź, Gdańsk, Wrocław, źródło, żółć.",
+        )
+        # Reject altered diacritics or words
+        self.assertEqual(safe_result("łódź", "Lodz."), "łódź")
+        self.assertEqual(safe_result("część", "Cześć."), "część")
+
     def test_reject_changed_words_numbers_boundaries_and_punctuation(self):
         for source, candidate in [
             ("i can't", "I can."), ("i can", "I can't."), ("he'll call", "Hell call."),
@@ -99,23 +114,24 @@ class PunctuationTests(unittest.TestCase):
 
     def test_reenabling_prewarms_one_model_for_all_caption_revisions(self):
         with TemporaryDirectory() as root, patch("punctuation.Punctuator") as load:
-            for name in ("english.model", "english.onnx"):
+            for name in ("polish.model", "polish.onnx"):
                 (Path(root) / name).touch()
+            load.return_value.warm_word = "cześć"
             emit = Mock()
             worker = PunctuationWorker(emit, warm=True, folder=Path(root))
             worker.unload()
             worker.warm()
-            worker.request(1, "can we")
-            worker.request(2, "can we go")
+            worker.request(1, "czy możemy")
+            worker.request(2, "czy możemy iść")
             worker.close()
             self.assertEqual(load.call_count, 2)
             self.assertEqual([args[0][0] for args in load.return_value.format.call_args_list],
-                             ["hello", "hello", "can we", "can we go"])
+                             ["cześć", "cześć", "czy możemy", "czy możemy iść"])
             self.assertEqual(emit.call_count, 2)
 
-    @unittest.skipUnless(os.getenv("TEST_PUNCTUATION_DIR"), "Supply a local English model folder")
-    def test_local_english_model(self):
+    @unittest.skipUnless(os.getenv("TEST_PUNCTUATION_DIR"), "Supply a local Polish model folder")
+    def test_local_polish_model(self):
         model = Punctuator(Path(os.environ["TEST_PUNCTUATION_DIR"]))
-        self.assertEqual(model.format("can we try that one more time"), "Can we try that one more time?")
-        self.assertEqual(model.format("i don't have 50 pounds"), "I don't have 50 pounds.")
-        self.assertEqual(model.format("can you come over i’m leaving now"), "Can you come over? I’m leaving now.")
+        self.assertEqual(model.format("czy możemy spróbować jeszcze raz"), "Czy możemy spróbować jeszcze raz?")
+        self.assertEqual(model.format("nie mam 50 złotych"), "Nie mam 50 złotych.")
+        self.assertEqual(model.format("możesz przyjść wychodzę teraz"), "Możesz przyjść? Wychodzę teraz.")

@@ -1,89 +1,102 @@
 <p align="center">
-  <a href="https://speechless.ajt.dev/"><img src="docs/speechless.jpg" width="430" alt="Speechless"></a>
+  <a href="https://github.com/wwydmanski/speechless-pl"><img src="docs/speechless.jpg" width="430" alt="Speechless PL"></a>
 </p>
 
-<h1 align="center">Type without a sound.</h1>
+<h1 align="center">Pisz bez dźwięku. Po polsku.</h1>
 
 <p align="center">
-  Speechless reads your lips using your Mac’s camera.<br>
-  Your words appear under the notch as you speak. The microphone stays off.
+  <strong>Speechless PL</strong> to polska lokalizacja i fork projektu <a href="https://github.com/andytyler/speechless"><strong>andytyler/speechless</strong></a>.<br>
+  Czyta z ruchu warg przez kamerę Maca — Twoje słowa pojawiają się pod notchem na żywo, a mikrofon pozostaje wyłączony.
 </p>
 
 <p align="center">
-  <strong><a href="https://speechless.ajt.dev/download/">Download for Mac</a></strong> ·
-  <a href="https://speechless.ajt.dev/#demo">Watch the demo</a> ·
-  <a href="https://speechless.ajt.dev/blog/">How I cracked silent transcription</a>
+  <strong><a href="https://huggingface.co/wwydmanski/speechless-flare-large-pl">Model na Hugging Face</a></strong> ·
+  <a href="https://github.com/wwydmanski/speechless-pl/actions">Build macOS (Actions)</a> ·
+  <a href="training/README.md">Pipeline treningowy (Modal)</a> ·
+  <a href="https://github.com/andytyler/speechless">Oryginalny projekt (EN)</a>
 </p>
 
-<p align="center">Apple silicon · macOS 14 or later · English</p>
+<p align="center">Apple Silicon · macOS 14 lub nowszy · Język polski · 100% offline</p>
 
 <p align="center">
-  <a href="https://speechless.ajt.dev/blog/#dictation"><img src="docs/dictation.gif" width="672" alt="Speechless reads a silent Photo Booth clip and finishes the question “Where are all of the unicorns?”"></a><br>
-  <em>A real four-second Photo Booth test, with the close-up added. Watch the last word change.</em>
+  <img src="docs/dictation.gif" width="672" alt="Demo działania Speechless (z oryginalnego projektu)"><br>
+  <em>Interfejs Speechless (z oryginalnego projektu <a href="https://github.com/andytyler/speechless">andytyler/speechless</a>), zaadaptowany na język polski z nowym modelem FLARE Large PL i polską interpunkcją ONNX.</em>
 </p>
-
-## Try it
-
-1. [Download Speechless](https://speechless.ajt.dev/download/), drag it into **Applications** and open it. Allow Accessibility and camera access when prompted. Everything you need for offline dictation is included.
-2. Click in a text field and hold the right <img src="docs/option.svg" width="40" align="middle" alt="Option"> key. When the silver drop flashes red, speak very quietly. Keep your face in view and move your lips naturally.
-3. Release to paste at your cursor. Press **Esc** to cancel.
-
-**Automatic punctuation** is on by default. You can turn it off in the Speechless menu, alongside sounds and haptics.
-
-If setup hasn’t advanced after you’ve enabled Accessibility or Camera, click **Next** to check again. If Accessibility still appears off, remove the old entry in Settings and add Speechless from Applications.
-
-## Go hands-free
-
-Double-tap **Right Option**. The silver drop detaches from the notch and stays there while you dictate. Tap once more to finish.
-
-<p align="center">
-  <img src="docs/drip.gif" width="672" alt="Hands-free animation with the sample caption “Can you hear me? No? Good, it’s working.”">
-</p>
-
-## What stays on your Mac?
-
-Speechless reads your lips and adds punctuation on your Mac. It keeps no dictation history. Your clipboard and the app you paste into can retain the text.
-
-**Playground** lets you try a sentence without saving or pasting anything.
-
-**Practise six phrases** is an optional way to help train Speechless. Each set draws six prompts from 66 and skips the previous set on this Mac. Hold Right Option for each phrase. Speechless checks your words on device and asks you to retry a mismatch. Once all six match and you release the key, it sends the six silent mouth clips and their sentence IDs together. **Skip** discards an unfinished set. Speechless confirms receipt after the server accepts all six clips. To withdraw a shared set along with any others sent from this Mac, choose **Settings → Remove shared clips** in the Speechless menu.
 
 ---
 
-## Build locally
+## O tym forku
 
-Use Xcode command line tools with Swift 5.10 or later and native arm64 Python 3.12.
+To repozytorium jest forkiem i pełną polską adaptacją **[andytyler/speechless](https://github.com/andytyler/speechless)**:
 
-Run the conversion once before building or packaging. It verifies the 4.85 GB [original FLARE checkpoint](https://huggingface.co/Anony94/FLARE-checkpoints/tree/4274a85d71186eda7ac425e13e0de27596b3265a), extracts the FP16 reader, fetches the tracker and punctuation files, and checks the results against `script/flare.sha256`. To reuse a downloaded checkpoint, pass `--source /path/to/checkpoint_last.pt`. The output defaults to `.build/flare-large-mit`. To reuse verified assets in another checkout, set `SPEECHLESS_FLARE_DIR` to that directory. The packaged app requires no separate downloads.
+- **Polski model czytania z warg (`FLARE Large PL`)** — opublikowany na Hugging Face jako [`wwydmanski/speechless-flare-large-pl`](https://huggingface.co/wwydmanski/speechless-flare-large-pl). Enkoder wizualny zainicjalizowany z MIT FLARE Large (`Anony94/FLARE-checkpoints`), dotrenowany dwuetapowo (CTC + Attention, polski słownik 512 tokenów BPE z pełnym zestawem `ąćęłńóśźż`) na ~9 godzinach polskich nagrań wideo.
+- **Lokalna polska interpunkcja i wielkie litery** — `Engine/punctuation.py` rozszerzony o pełną obsługę polskich znaków diakrytycznych i wielojęzyczny model ONNX `1-800-BAD-CODE/punct_cap_seg_47_language` (CPU-only, offline).
+- **Spolszczona aplikacja macOS** — interfejs HUD, menu, kreator uprawnień oraz **66 polskich zdań ćwiczeniowych (`pl-PL-v1`)** w `PracticePhrase.swift` i `PracticeMatch.swift`.
+- **Otwarty pipeline treningowy** — gotowe skrypty w [`training/`](training/README.md) do dalszego skalowania na Modal H100 oraz lokalnego zbierania danych na CPU.
+
+### Wyniki modelu (200 niewidzianych wcześniej klipów, `beam=10`, zero audio)
+
+| Metryka | Prototyp (2.3 h) | Aktualny model [`flare-large-pl`](https://huggingface.co/wwydmanski/speechless-flare-large-pl) (8.6 h) |
+|---|---:|---:|
+| **CER** | `66.63%` | **`41.95%`** |
+| **WER** | `94.88%` | **`73.20%`** |
+
+Przykłady odczytane **całkowicie bez dźwięku** z samych warg niewidzianych wcześniej mówców:
+- `REF:` *na celu zapewnienie bezpieczeństwa energetycznego i bezpieczeństwa polaków*  
+  `HYP:` **celu zapewnienie bezpieczeństwa energetycznego i bezpieczeństwa polaków**
+- `REF:` *więc te wszystkie działania które podejmujemy mają na celu obniżenie cen*  
+  `HYP:` **więc te wszystkie działania które podejmujemy mają na celu obniżenia celu**
+
+---
+
+## Jak używać
+
+1. Zbuduj aplikację lokalnie (instrukcja poniżej) lub pobierz gotowy build `Speechless-PL-macOS-arm64.zip` z zakładki **[Actions](https://github.com/wwydmanski/speechless-pl/actions)**, przeciągnij `Speechless.app` do **Aplikacji** i uruchom. Zezwól na **Dostępność (Accessibility)** i **Aparat (Camera)**.
+2. Kliknij w pole tekstowe i przytrzymaj prawy klawisz <img src="docs/option.svg" width="40" align="middle" alt="Option">. Gdy srebrna kropla błyśnie na czerwono (*„Mów teraz”*), mów bardzo cicho po polsku. Trzymaj twarz w kadrze i poruszaj ustami naturalnie.
+3. Puść klawisz, aby wkleić tekst w miejscu kursora. **Esc** anuluje.
+
+**Automatyczna interpunkcja** jest włączona domyślnie. Możesz ją przełączyć w menu Speechless razem z dźwiękami i haptyką gładzika.
+
+## Tryb bez użycia rąk
+
+Kliknij dwukrotnie **Prawy Option**. Srebrna kropla odłączy się od notcha i zostanie aktywna w trakcie dyktowania. Kliknij raz, aby zakończyć.
+
+<p align="center">
+  <img src="docs/drip.gif" width="672" alt="Animacja trybu hands-free w Speechless">
+</p>
+
+## Prywatność — co zostaje na Twoim Macu?
+
+Speechless PL czyta z ruchu warg i dodaje interpunkcję **w 100% lokalnie na Twoim Macu**. Nie przechowuje historii dyktowania ani nie wysyła nagrań do chmury. **Piaskownica (Playground)** pozwala przetestować zdania bez zapisywania i wklejania czegokolwiek.
+
+---
+
+## Budowanie lokalne na macOS (Apple Silicon)
+
+Wymagania: **macOS 14+ (Apple Silicon)**, Xcode Command Line Tools (Swift 5.10+) i natywny arm64 Python 3.12.
 
 ```sh
+git clone https://github.com/wwydmanski/speechless-pl.git
+cd speechless-pl
 ./script/setup_runtime.sh
-"$HOME/Library/Application Support/Speechless/Runtime/bin/python3" -B script/convert_flare.py
-SPEECHLESS_TEST_FLARE_DIR="$PWD/.build/flare-large-mit" swift test
+
+# Pobierz gotowy polski model z Hugging Face (~1.04 GB, zawiera FLARE PL + MediaPipe + interpunkcję ONNX)
+pip install -U huggingface_hub
+hf download wwydmanski/speechless-flare-large-pl --local-dir .build/flare-large-pl
+
+# Weryfikacja, testy i uruchomienie aplikacji
+"$HOME/Library/Application Support/Speechless/Runtime/bin/python3" -B script/convert_flare.py --verify --out .build/flare-large-pl
 "$HOME/Library/Application Support/Speechless/Runtime/bin/python3" -B -m unittest discover -s Tests/Engine
-./script/build_and_run.sh
+SPEECHLESS_TEST_FLARE_DIR="$PWD/.build/flare-large-pl" swift test
+SPEECHLESS_SIGN_IDENTITY=- ./script/build_and_run.sh
 ```
 
-The build uses an Apple Development identity by default. For an ad hoc local build, run `SPEECHLESS_SIGN_IDENTITY=- ./script/build_and_run.sh`. The app reads the assets directly from its signed bundle.
+Domyślnie `build_and_run.sh` używa certyfikatu Apple Development; z `SPEECHLESS_SIGN_IDENTITY=-` buduje lokalną wersję ad-hoc, która czyta wszystkie modele bezpośrednio ze swojego bundle'a.
 
-## Package a release
+## Dalszy trening i personalizacja
 
-Install zstd and dmgbuild 2.0.0. Select your own Developer ID Application identity with `SPEECHLESS_SIGN_IDENTITY` and your Keychain profile with `SPEECHLESS_NOTARY_PROFILE`. Use a fresh directory outside the checkout.
+Chcesz dotrenować model na większej liczbie godzin polskich nagrań (albo spersonalizować go pod własną twarz)? Pełna instrukcja znajduje się w **[training/README.md](training/README.md)**.
 
-```sh
-export SPEECHLESS_STAGE="$(mktemp -d /private/tmp/speechless.XXXXXXXX)/Build.noindex"
-export SPEECHLESS_RUNTIME="$SPEECHLESS_STAGE/Runtime"
-python3.12 script/prepare_runtime.py "$SPEECHLESS_RUNTIME"
-./script/distribute.sh assemble
-./script/distribute.sh image
-./script/distribute.sh submit
-./script/distribute.sh staple
-```
+## Licencja
 
-The last step waits for Apple, staples the ticket and verifies the disk image and app with Gatekeeper.
-
-## Licence
-
-Speechless is [MIT licensed](LICENSE). [Third-party credits and model terms](THIRD_PARTY.md) cover the bundled dependencies and models.
-
-[Website](https://speechless.ajt.dev/) · [Releases](https://github.com/andytyler/speechless/releases) · [Get in touch](https://x.com/Andy_AJT)
+Speechless PL jest udostępniany na licencji **[MIT](LICENSE)** — tak jak oryginalny projekt [andytyler/speechless](https://github.com/andytyler/speechless). Informacje o modelach i zależnościach zewnętrznych znajdują się w [THIRD_PARTY.md](THIRD_PARTY.md).

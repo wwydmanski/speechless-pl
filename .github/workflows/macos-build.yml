@@ -1,0 +1,46 @@
+name: macOS Build & Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run Python Engine unit tests
+        run: python3 -B -m unittest Tests/Engine/test_punctuation.py Tests/Engine/test_training_utils.py -v
+
+      - name: Download Polish FLARE model from Hugging Face
+        run: |
+          python3 -m pip install --quiet huggingface_hub
+          hf download wwydmanski/speechless-flare-large-pl --local-dir .build/flare-large-pl
+          python3 -B script/convert_flare.py --verify --out .build/flare-large-pl
+
+      - name: Run Swift tests
+        env:
+          SPEECHLESS_TEST_FLARE_DIR: ${{ github.workspace }}/.build/flare-large-pl
+        run: swift test
+
+      - name: Build ad-hoc signed Speechless.app
+        env:
+          SPEECHLESS_FLARE_DIR: ${{ github.workspace }}/.build/flare-large-pl
+          SPEECHLESS_SIGN_IDENTITY: "-"
+        run: |
+          ./script/build_and_run.sh --package dist
+          ditto -c -k --sequesterRsrc --keepParent dist/Speechless.app dist/Speechless-PL-macOS-arm64.zip
+
+      - name: Upload macOS app artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Speechless-PL-macOS-arm64
+          path: dist/Speechless-PL-macOS-arm64.zip
