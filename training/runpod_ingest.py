@@ -195,9 +195,9 @@ def process_chunk(
             return 0, 0.0
 
         subprocess.run(
-            ["ffmpeg", "-y", "-i", str(raw_mp4), "-r", "25", "-vf", "scale=-2:720",
-             "-an", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "22", str(fps25_mp4)],
-            check=True, capture_output=True, timeout=180,
+            ["ffmpeg", "-y", "-threads", "2", "-i", str(raw_mp4), "-r", "25", "-vf", "scale=-2:720",
+             "-an", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "22", "-threads", "2", str(fps25_mp4)],
+            check=True, capture_output=True, timeout=300,
         )
         subprocess.run(
             ["ffmpeg", "-y", "-i", str(raw_mp4), "-ac", "1", "-ar", "16000", "-vn", str(audio_wav)],
