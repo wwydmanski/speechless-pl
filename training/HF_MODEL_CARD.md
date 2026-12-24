@@ -14,9 +14,15 @@ base_model:
 - Anony94/FLARE-checkpoints
 ---
 
-# Speechless FLARE Large — Polish (`flare-large-pl` v2)
+# Speechless FLARE Large — Polish (`flare-large-pl`) — ⚠️ Experimental Prototype
 
-Polish visual speech recognition (silent lip-reading) model bundle for **[Speechless PL](https://github.com/wwydmanski/speechless-pl)** — a Polish localization and adaptation of [andytyler/speechless](https://github.com/andytyler/speechless).
+> **⚠️ WARNING / UWAGA — EARLY RESEARCH PROTOTYPE (NOT PRODUCTION-READY)**  
+> This model is a **very early experimental prototype** and is **not ready for everyday/production use**.  
+> Unlike the upstream English FLARE model (trained on >1,700 hours of video), this Polish checkpoint has been trained on a small initial corpus (~13–21 hours) and still produces substantial errors on casual real-world webcam speech (especially outside clear, slow, frontal articulation). It is published as an open research baseline and proof-of-concept for further scaling and community fine-tuning.
+>
+> *Ten model to **bardzo wczesny prototyp badawczy** i **nie jest jeszcze gotowy do codziennego użytku**. W porównaniu do angielskiego FLARE (>1 700 h wideo) został wytrenowany na niewielkiej liczbie godzin i na codziennej, potocznej mowie z kamerki wciąż popełnia sporo błędów. Udostępniamy go jako otwarty punkt startowy do dalszych prac i skalowania.*
+
+Polish visual speech recognition (silent lip-reading) model bundle for **[Speechless PL](https://github.com/wwydmanski/speechless-pl)** — a Polish localization and experimental adaptation of [andytyler/speechless](https://github.com/andytyler/speechless).
 
 ## Bundle contents
 

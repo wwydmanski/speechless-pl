@@ -18,6 +18,9 @@
 
 <p align="center">Apple Silicon · macOS 14 lub nowszy · Język polski · 100% offline</p>
 
+> **⚠️ UWAGA — BARDZO WCZESNY PROTOTYP EKSPERYMENTALNY (NIEGOTOWY DO CODZIENNEGO UŻYTKU)**  
+> Ten fork oraz polski model [`wwydmanski/speechless-flare-large-pl`](https://huggingface.co/wwydmanski/speechless-flare-large-pl) to **wczesny prototyp badawczy**. W przeciwieństwie do oryginalnego angielskiego FLARE (trenowanego na >1 700 godzinach wideo), obecny polski model powstał na znacznie mniejszym zbiorze danych i na potocznej, codziennej mowie z kamerki wciąż popełnia dużo błędów. Repozytorium zawiera kompletny kod aplikacji, lokalnej interpunkcji oraz pipeline'y treningowe jako otwarty punkt startowy do dalszego skalowania.
+
 <p align="center">
   <img src="docs/dictation.gif" width="672" alt="Demo działania Speechless (z oryginalnego projektu)"><br>
   <em>Interfejs Speechless (z oryginalnego projektu <a href="https://github.com/andytyler/speechless">andytyler/speechless</a>), zaadaptowany na język polski z nowym modelem FLARE Large PL i polską interpunkcją ONNX.</em>
