@@ -1,7 +1,7 @@
 # Speechless PL v3 — Live Training Status
 
-> **Ostatnia aktualizacja:** `2026-12-24 21:03 UTC`  
-> **GPU na żywo:** `NVIDIA RTX 6000 Ada Generation, 70 %, 35403 MiB, 49140 MiB` (`$0.74/h`, pod `p0b3nr15mtop6c`)  
+> **Ostatnia aktualizacja:** `2026-12-24 21:48 UTC`  
+> **GPU na żywo:** `NVIDIA RTX 6000 Ada Generation, 0 %, 1 MiB, 49140 MiB` (`$0.74/h`, pod `p0b3nr15mtop6c`)  
 > **Dane:** `412` shardów (`12.15 h` bliskich kamerek IRL + `9.2 h` Sejm = `39 197` próbek `train`, `936` `val`)
 
 ## Pre-training językowy `SmallDecoder` (`opus-100 en-pl`, 298 550 zdań) ✅
@@ -24,15 +24,21 @@
 | 07 / 10 | `2.890` | `2.801` | `3.098` | **`3.377`** | — | — | `2519.2s` |
 | 08 / 10 | `2.811` | `2.724` | `3.015` | **`3.390`** | `76.3%` | **`41.0%`** | `2526.8s` |
 | 09 / 10 | `2.779` | `2.700` | `2.964` | **`3.394`** | — | — | `2634.1s` |
+| 10 / 10 | `2.814` | `2.751` | `2.960` | **`3.390`** | `86.8%` | **`53.0%`** | `2907.5s` |
 
 ## Ostatnie próbki na walidacji (zero audio)
 
-- `REF: niestety zasady są bezwzględne i tytuł musi być co do słowa zgodny z tabliczką w naszym domu aukcyjnym`
-- `HYP: niestety za tydzieństą bez cudem i tytu musi być co dosłowa zdabiczką w każdym do małosy`
-- `REF: podsumujmy aktualny stan kont finalistów`
-- `HYP: podsumujemy atualistali gotfika`
-- `REF: niestety zasady są bezwzględne i tytuł musi być co do słowa zgodny z tabliczką w naszym domu aukcyjnym`
-- `HYP: niestety za tydzieństąpiskerę i tytułu musi być co dosłowa zbiczką w każdym domało`
+- `REF: te sprawy dotyczą polskich obywateli`
+- `HYP: te sprawy dotyczą polskiej obywateli`
+- `REF: wyłudzeń na polskich obywatelach`
+- `HYP: wyłudzeń dla polskich obywatelach`
+- `REF: sprawy które dotyczą platform`
+- `HYP: sprawy której dotyczą platform`
+
+## Finalna ewaluacja (`beam=10`)
+
+- `[eval WEBCAM_IRL] 200 clips (beam=10): WER=91.03% CER=66.80%`
+- `[eval SEJM] 200 clips (beam=10): WER=47.48% CER=24.70%`
 
 ---
 *Odświeżane automatycznie co ~15 min. Link do modelu: [wwydmanski/speechless-flare-large-pl](https://huggingface.co/wwydmanski/speechless-flare-large-pl)*
