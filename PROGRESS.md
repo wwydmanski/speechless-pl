@@ -1,7 +1,7 @@
 # Speechless PL v3 — Live Training Status
 
-> **Ostatnia aktualizacja:** `2026-12-24 15:48 UTC`  
-> **GPU na żywo:** `NVIDIA RTX 6000 Ada Generation, 81 %, 35401 MiB, 49140 MiB` (`$0.74/h`, pod `p0b3nr15mtop6c`)  
+> **Ostatnia aktualizacja:** `2026-12-24 16:03 UTC`  
+> **GPU na żywo:** `NVIDIA RTX 6000 Ada Generation, 79 %, 35401 MiB, 49140 MiB` (`$0.74/h`, pod `p0b3nr15mtop6c`)  
 > **Dane:** `412` shardów (`12.15 h` bliskich kamerek IRL + `9.2 h` Sejm = `39 197` próbek `train`, `936` `val`)
 
 ## Pre-training językowy `SmallDecoder` (`opus-100 en-pl`, 298 550 zdań) ✅
@@ -16,10 +16,14 @@
 | Epoka | `train` | `ce` | `ctc` | `val` | `sample WER` | `sample CER` | Czas |
 |---:|---:|---:|---:|---:|---:|---:|---:|
 | 01 / 10 | `6.299` | `4.856` | `9.668` | **`4.852`** | — | — | `2510.9s` |
+| 02 / 10 | `4.510` | `4.363` | `4.851` | **`4.023`** | `100.0%` | **`76.7%`** | `2465.9s` |
 
 ## Ostatnie próbki na walidacji (zero audio)
 
-*(pierwsze próbki pojawią się po epoce 2)*
+- `REF: podsumujmy aktualny stan kont finalistów`
+- `HYP: poseł miesięcyjne agencji`
+- `REF: niestety zasady są bezwzględne i tytuł musi być co do słowa zgodny z tabliczką w naszym domu aukcyjnym`
+- `HYP: ja jestem zainteresowanym pozdrawiam i to żebym posłownie dosłownie wsparcia`
 
 ---
 *Odświeżane automatycznie co ~15 min. Link do modelu: [wwydmanski/speechless-flare-large-pl](https://huggingface.co/wwydmanski/speechless-flare-large-pl)*
