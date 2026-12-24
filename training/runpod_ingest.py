@@ -42,17 +42,55 @@ LIP_REF = [[102.074, 94.272], [156.361, 93.578], [129.004, 135.903], [129.313, 1
 TWITCH_CLIENT_ID = "kimne78kx3ncx6brgo4mv6wki5h1ko"
 
 
-def query_polish_vods(max_streamers: int = 80) -> list[tuple[str, str, int]]:
-    """Return list of (vod_id, speaker_login, length_sec) across Polish conversational categories."""
-    categories = ["Just Chatting", "Talk Shows & Podcasts", "IRL", "Music", "Art", "Special Events"]
+VERIFIED_SEED_SPEAKERS = [
+    "awizotv", "b4jeczk4", "bernaska", "blachu_", "diabucha", "diskelheit",
+    "domimazurek", "laczuparynka", "lupisora", "motylkowa_", "mrdzinold",
+    "mrs_nocka", "naoriaa_", "navcia", "nieuczesana", "niiightm4r3",
+    "rojek_san", "rudyxk", "snakeiter1", "springfield__art", "suberami",
+    "tamae_", "yomis_", "zwierzaaak",
+]
+
+
+def query_polish_vods(max_streamers: int = 100) -> list[tuple[str, str, int]]:
+    """Return list of (vod_id, speaker_login, length_sec) from verified seed speakers + live Polish categories."""
+    categories = [
+        "Just Chatting", "Talk Shows & Podcasts", "IRL", "Music",
+        "Art", "Special Events", "Food & Drink", "ASMR",
+    ]
     vods: list[tuple[str, str, int]] = []
     seen_vods: set[str] = set()
 
+    # 1. Pull up to 10 archived VODs from each already-verified close-up Polish webcam speaker
+    for login in VERIFIED_SEED_SPEAKERS:
+        query = (
+            f'{{ user(login: "{login}") {{ '
+            'videos(first: 10, type: ARCHIVE) { edges { node { id lengthSeconds } } } } }'
+        )
+        req = urllib.request.Request(
+            "https://gql.twitch.tv/gql",
+            data=json.dumps({"query": query}).encode("utf-8"),
+            headers={"Client-Id": TWITCH_CLIENT_ID, "Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            edges = (((data.get("data") or {}).get("user") or {}).get("videos") or {}).get("edges") or []
+            for v in edges:
+                node = v.get("node") or {}
+                vid = node.get("id")
+                length = int(node.get("lengthSeconds") or 0)
+                if vid and vid not in seen_vods and length >= 900:
+                    seen_vods.add(vid)
+                    vods.append((vid, login, length))
+        except Exception:
+            continue
+
+    # 2. Discover new Polish speakers currently live across conversational categories
     for cat in categories:
         query = (
             '{ game(name: "' + cat + '") { '
             f'streams(first: {max_streamers}, options: {{languages: ["PL"]}}) {{ '
-            'edges { node { broadcaster { login videos(first: 3, type: ARCHIVE) { '
+            'edges { node { broadcaster { login videos(first: 6, type: ARCHIVE) { '
             'edges { node { id lengthSeconds } } } } } } } } }'
         )
         req = urllib.request.Request(
