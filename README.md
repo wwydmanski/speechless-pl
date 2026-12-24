@@ -34,18 +34,26 @@ To repozytorium jest forkiem i pełną polską adaptacją **[andytyler/speechles
 - **Spolszczona aplikacja macOS** — interfejs HUD, menu, kreator uprawnień oraz **66 polskich zdań ćwiczeniowych (`pl-PL-v1`)** w `PracticePhrase.swift` i `PracticeMatch.swift`.
 - **Otwarty pipeline treningowy** — gotowe skrypty w [`training/`](training/README.md) do dalszego skalowania na Modal H100 oraz lokalnego zbierania danych na CPU.
 
-### Wyniki modelu (200 niewidzianych wcześniej klipów, `beam=10`, zero audio)
+### Wyniki modelu (`beam=10`, zero audio, niewidziani wcześniej mówcy)
 
-| Metryka | Prototyp (2.3 h) | Aktualny model [`flare-large-pl`](https://huggingface.co/wwydmanski/speechless-flare-large-pl) (8.6 h) |
-|---|---:|---:|
-| **CER** | `66.63%` | **`41.95%`** |
-| **WER** | `94.88%` | **`73.20%`** |
+| Domena / wersja | Dane treningowe | **CER** | **WER** |
+|---|---:|---:|---:|
+| Prototyp v1 (Sejm) | 2.3 h | `66.63%` | `94.88%` |
+| v1 (Sejm) | 8.6 h | `41.95%` | `73.20%` |
+| **v2 [`flare-large-pl`](https://huggingface.co/wwydmanski/speechless-flare-large-pl) — wyraźna mowa (Sejm, 200 klipów)** | **13.2 h** | **`13.17%`** | **`34.15%`** |
+| **v2 [`flare-large-pl`](https://huggingface.co/wwydmanski/speechless-flare-large-pl) — potoczna polszczyzna z kamerek IRL (200 klipów)** | **13.2 h** | **`50.23%`** | **`79.28%`** |
 
 Przykłady odczytane **całkowicie bez dźwięku** z samych warg niewidzianych wcześniej mówców:
-- `REF:` *na celu zapewnienie bezpieczeństwa energetycznego i bezpieczeństwa polaków*  
-  `HYP:` **celu zapewnienie bezpieczeństwa energetycznego i bezpieczeństwa polaków**
-- `REF:` *więc te wszystkie działania które podejmujemy mają na celu obniżenie cen*  
-  `HYP:` **więc te wszystkie działania które podejmujemy mają na celu obniżenia celu**
+- `REF:` *te statystyki mogłyby być inne gdybyśmy wprowadzili rozwiązanie które dotyczyłoby wszystkich dróg*  
+  `HYP:` **te statystyki mogłyby być inne dybyśmy wprowadzili rozwiązane które dotyczyłoby wszystkich dług**
+- `REF:` *zechce podnieść rękę i nacisnąć przycisk*  
+  `HYP:` **zechce podnieść rękę i nacisnąć przycisk**
+- `REF:` *i głosujemy nad całością projektu ustawy*  
+  `HYP:` **i głosujemy nad całością projektu ustawy**
+- `REF:` *patrzcie idzie dzisiaj huda beauty* (kamerka IRL)  
+  `HYP:` **patrzcie idzie** *jakoś kunapiusz*
+- `REF:` *no właśnie jest przypał z tymi lampkami* (kamerka IRL)  
+  `HYP:` **no właśnie** *kiedyś przyjebał ze lampisał*
 
 ---
 
