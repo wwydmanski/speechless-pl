@@ -1,7 +1,7 @@
 # Speechless PL v3 — Live Training Status
 
-> **Ostatnia aktualizacja:** `2026-12-24 20:48 UTC`  
-> **GPU na żywo:** `NVIDIA RTX 6000 Ada Generation, 79 %, 35403 MiB, 49140 MiB` (`$0.74/h`, pod `p0b3nr15mtop6c`)  
+> **Ostatnia aktualizacja:** `2026-12-24 21:03 UTC`  
+> **GPU na żywo:** `NVIDIA RTX 6000 Ada Generation, 70 %, 35403 MiB, 49140 MiB` (`$0.74/h`, pod `p0b3nr15mtop6c`)  
 > **Dane:** `412` shardów (`12.15 h` bliskich kamerek IRL + `9.2 h` Sejm = `39 197` próbek `train`, `936` `val`)
 
 ## Pre-training językowy `SmallDecoder` (`opus-100 en-pl`, 298 550 zdań) ✅
@@ -23,6 +23,7 @@
 | 06 / 10 | `3.036` | `2.952` | `3.234` | **`3.379`** | `76.3%` | **`46.2%`** | `2608.9s` |
 | 07 / 10 | `2.890` | `2.801` | `3.098` | **`3.377`** | — | — | `2519.2s` |
 | 08 / 10 | `2.811` | `2.724` | `3.015` | **`3.390`** | `76.3%` | **`41.0%`** | `2526.8s` |
+| 09 / 10 | `2.779` | `2.700` | `2.964` | **`3.394`** | — | — | `2634.1s` |
 
 ## Ostatnie próbki na walidacji (zero audio)
 
