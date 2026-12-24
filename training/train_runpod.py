@@ -268,6 +268,13 @@ def main() -> None:
 
     if lm_sentences and args.lm_epochs > 0:
         pretrain_decoder_lm(model, lm_sentences, sp_path, symbols, device, amp_dtype, epochs=args.lm_epochs)
+        # Zero-init cross-attention output projections (Flamingo-style) so visual features
+        # ramp in smoothly without shocking / destroying the pre-trained Polish LM!
+        for layer in model.decoder.layers:
+            torch.nn.init.zeros_(layer.encoder_attn.out_proj.weight)
+            if layer.encoder_attn.out_proj.bias is not None:
+                torch.nn.init.zeros_(layer.encoder_attn.out_proj.bias)
+        print("[lm] zero-initialized decoder cross-attention out_proj for stable visual ramp-in", flush=True)
         torch.cuda.empty_cache()
 
     train_ds = PolishVSRDataset(train_entries, sp_path, symbols, train=True)
