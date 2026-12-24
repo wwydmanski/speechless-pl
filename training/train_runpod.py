@@ -1,21 +1,16 @@
 #!/usr/bin/env python3
-"""Standalone PyTorch training + export script for RunPod (RTX 4090 / A100 / H100).
+"""Standalone PyTorch training + Polish LM pretraining + export script for RunPod (48GB/80GB GPU).
 
-Trains or fine-tunes Speechless FLARE Large PL on combined Polish webcam (Twitch IRL)
-and Sejm shards, upsampling webcam clips so the model adapts strongly to close-up
-MacBook webcam dictation and everyday conversational Polish.
-
-Example on a RunPod GPU pod:
-    pip install -q einops safetensors sentencepiece onnxruntime huggingface_hub modal
-    # 1) Pull shards from Modal Volume (free download, no Modal GPU):
-    modal volume get speechless-pl-data /shards /workspace/data/shards
-    # 2) Run fine-tuning from existing HF model (wwydmanski/speechless-flare-large-pl):
-    python3 training/train_runpod.py \
-        --shards-dir /workspace/data/shards \
-        --init-hf wwydmanski/speechless-flare-large-pl \
-        --out-dir /workspace/out/flare-large-pl \
-        --webcam-upsample 4 \
-        --epochs 15 --batch-size 8 --grad-accum 4
+Pipeline:
+  1. Builds speaker-disjoint train/val splits (stratified by webcam IRL vs Sejm).
+  2. Optionally downloads 300k everyday Polish spoken sentences (Helsinki-NLP/opus-100 en-pl)
+     to build a rich 1000-token everyday Polish BPE vocabulary AND pre-train SmallDecoder
+     as a Polish causal LM (~3 min on GPU) so beam search produces real Polish words
+     instead of random syllables!
+  3. Fine-tunes FlareEncoder (initialized from --init-hf) + LM-pretrained SmallDecoder + CTC
+     on the combined Polish webcam IRL + Sejm shards.
+  4. Exports the Speechless FLARE/ bundle, evaluates separately on unseen WEBCAM_IRL & SEJM
+     clips (beam=10), and optionally uploads directly to Hugging Face.
 """
 from __future__ import annotations
 
@@ -23,28 +18,32 @@ import argparse
 import io
 import json
 import math
+import os
 from pathlib import Path
 import random
-import shutil
 import sys
 import tarfile
 import time
 
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+
 import numpy as np
 import torch
-from torch.utils.data import DataLoader
+import torch.nn.functional as F
+from torch.utils.data import DataLoader, Dataset
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "Engine"))
 sys.path.insert(0, str(ROOT / "training"))
 
-from flare.small_decoder import detokenise, load_symbols
+from flare.encoder import EMBED_DIM
+from flare.small_decoder import EOS, PAD, UNK, detokenise, load_symbols
 from dataset import PolishVSRDataset, collate_vsr
-from model_train import FlarePolishModel, compute_joint_loss, export_speechless_bundle
-from text_norm import compute_wer_cer
+from model_train import FlarePolishModel, compute_joint_loss, export_speechless_bundle, label_smoothed_nll_loss
+from text_norm import compute_wer_cer, normalize_polish
 
 
-def build_splits(shards_dir: Path, val_ratio: float = 0.06, webcam_upsample: int = 4) -> tuple[list[dict], list[dict]]:
+def build_splits(shards_dir: Path, val_ratio: float = 0.05, webcam_upsample: int = 2) -> tuple[list[dict], list[dict]]:
     all_entries = []
     for p in sorted(shards_dir.glob("*.index.json")):
         items = json.loads(p.read_text(encoding="utf-8"))
@@ -56,7 +55,6 @@ def build_splits(shards_dir: Path, val_ratio: float = 0.06, webcam_upsample: int
     if not all_entries:
         raise RuntimeError(f"No *.index.json shards found in {shards_dir}")
 
-    # Speaker/video-disjoint split stratified by source (twitch_pl vs sejm)
     rng = random.Random(42)
     train_entries, val_entries = [], []
     for is_webcam in (True, False):
@@ -83,12 +81,52 @@ def build_splits(shards_dir: Path, val_ratio: float = 0.06, webcam_upsample: int
     return train_entries, val_entries
 
 
-def train_tokenizer(train_entries: list[dict], out_dir: Path, vocab_size: int = 512) -> tuple[Path, Path]:
+def fetch_polish_lm_sentences(cache_path: Path, max_sentences: int = 300_000) -> list[str]:
+    """Download clean everyday Polish spoken sentences from Helsinki-NLP/opus-100 (en-pl)."""
+    if cache_path.is_file():
+        lines = [l for l in cache_path.read_text(encoding="utf-8").splitlines() if l]
+        print(f"[lm] loaded {len(lines)} cached Polish sentences from {cache_path}", flush=True)
+        return lines[:max_sentences]
+
+    from huggingface_hub import hf_hub_download
+    import pyarrow.parquet as pq
+
+    print("[lm] downloading Helsinki-NLP/opus-100 en-pl parquet (73 MB)...", flush=True)
+    pq_path = hf_hub_download(
+        repo_id="Helsinki-NLP/opus-100",
+        filename="en-pl/train-00000-of-00001.parquet",
+        repo_type="dataset",
+    )
+    table = pq.read_table(pq_path, columns=["translation"])
+    sentences: list[str] = []
+    for row in table["translation"].to_pylist():
+        pl = row.get("pl") if isinstance(row, dict) else None
+        clean = normalize_polish(pl) if pl else None
+        if clean and 3 <= len(clean.split()) <= 25:
+            sentences.append(clean)
+            if len(sentences) >= max_sentences:
+                break
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    cache_path.write_text("\n".join(sentences) + "\n", encoding="utf-8")
+    print(f"[lm] prepared {len(sentences)} clean everyday Polish sentences", flush=True)
+    return sentences
+
+
+def train_tokenizer(
+    train_entries: list[dict],
+    lm_sentences: list[str],
+    out_dir: Path,
+    vocab_size: int = 1000,
+) -> tuple[Path, Path]:
     import sentencepiece as spm
 
     out_dir.mkdir(parents=True, exist_ok=True)
     corpus = out_dir / "corpus_pl.txt"
-    corpus.write_text("\n".join(e["text"] for e in train_entries) + "\n", encoding="utf-8")
+    # Mix video transcripts (upsampled 3x) with everyday spoken Polish sentences
+    video_lines = [e["text"] for e in train_entries]
+    all_lines = video_lines * 3 + lm_sentences[:150_000]
+    corpus.write_text("\n".join(all_lines) + "\n", encoding="utf-8")
+
     prefix = str(out_dir / "spm_pl")
     spm.SentencePieceTrainer.train(
         input=str(corpus),
@@ -105,28 +143,111 @@ def train_tokenizer(train_entries: list[dict], out_dir: Path, vocab_size: int = 
     return Path(f"{prefix}.model"), dict_path
 
 
+class _LMDataset(Dataset):
+    def __init__(self, sentences: list[str], sp_path: Path, symbols: list[str]) -> None:
+        import sentencepiece as spm
+        sp = spm.SentencePieceProcessor(model_file=str(sp_path))
+        sym_to_id = {s: i for i, s in enumerate(symbols)}
+        self.seqs = []
+        for s in sentences:
+            ids = [sym_to_id.get(p, UNK) for p in sp.encode(s, out_type=str)]
+            if 2 <= len(ids) <= 64:
+                self.seqs.append(ids)
+
+    def __len__(self) -> int:
+        return len(self.seqs)
+
+    def __getitem__(self, idx: int) -> list[int]:
+        return self.seqs[idx]
+
+
+def _collate_lm(batch: list[list[int]]) -> tuple[torch.Tensor, torch.Tensor]:
+    b = len(batch)
+    max_l = max(len(x) for x in batch)
+    dec_in = torch.full((b, max_l + 1), PAD, dtype=torch.long)
+    dec_tgt = torch.full((b, max_l + 1), PAD, dtype=torch.long)
+    for i, toks in enumerate(batch):
+        l = len(toks)
+        dec_in[i, 0] = EOS
+        dec_in[i, 1:1 + l] = torch.tensor(toks, dtype=torch.long)
+        dec_tgt[i, :l] = torch.tensor(toks, dtype=torch.long)
+        dec_tgt[i, l] = EOS
+    return dec_in, dec_tgt
+
+
+def pretrain_decoder_lm(
+    model: FlarePolishModel,
+    sentences: list[str],
+    sp_path: Path,
+    symbols: list[str],
+    device: torch.device,
+    amp_dtype: torch.dtype,
+    epochs: int = 2,
+    batch_size: int = 256,
+) -> None:
+    """Pre-train SmallDecoder as a Polish causal LM (~2-3 min on GPU) with dummy zero encoder."""
+    ds = _LMDataset(sentences, sp_path, symbols)
+    loader = DataLoader(ds, batch_size=batch_size, shuffle=True, num_workers=4,
+                        pin_memory=True, collate_fn=_collate_lm, drop_last=True)
+    opt = torch.optim.AdamW(model.decoder.parameters(), lr=6e-4, weight_decay=0.01, betas=(0.9, 0.98))
+    total_steps = epochs * len(loader)
+    warmup = max(20, int(0.08 * total_steps))
+    sched = torch.optim.lr_scheduler.LambdaLR(
+        opt,
+        lambda s: float(s + 1) / warmup if s < warmup
+        else 0.05 + 0.95 * 0.5 * (1.0 + math.cos(math.pi * min(1.0, (s - warmup) / max(1, total_steps - warmup)))),
+    )
+
+    print(f"[lm] pre-training SmallDecoder on {len(ds)} Polish sentences ({epochs} epochs)...", flush=True)
+    model.decoder.train()
+    for ep in range(epochs):
+        t0 = time.monotonic()
+        loss_sum = 0.0
+        for dec_in, dec_tgt in loader:
+            dec_in = dec_in.to(device, non_blocking=True)
+            dec_tgt = dec_tgt.to(device, non_blocking=True)
+            b = dec_in.shape[0]
+            zero_enc = torch.zeros(b, 1, EMBED_DIM, device=device, dtype=amp_dtype)
+            zero_mask = torch.zeros(b, 1, dtype=torch.bool, device=device)
+            opt.zero_grad(set_to_none=True)
+            with torch.amp.autocast("cuda", dtype=amp_dtype):
+                logp = model.decode_train(dec_in, zero_enc, zero_mask)
+                loss = label_smoothed_nll_loss(logp, dec_tgt, eps=0.05, ignore_index=PAD)
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.decoder.parameters(), 1.0)
+            opt.step()
+            sched.step()
+            loss_sum += float(loss.detach())
+        avg = loss_sum / max(1, len(loader))
+        print(f"[lm epoch {ep+1}/{epochs}] nll={avg:.3f} ppl={math.exp(min(20.0, avg)):.1f} ({time.monotonic()-t0:.1f}s)", flush=True)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--shards-dir", type=Path, required=True)
-    ap.add_argument("--init-hf", default="wwydmanski/speechless-flare-large-pl",
-                    help="HF model repo to initialize encoder (+ decoder if vocab matches) and support files from")
+    ap.add_argument("--init-hf", default="wwydmanski/speechless-flare-large-pl")
     ap.add_argument("--out-dir", type=Path, default=Path("/workspace/out/flare-large-pl"))
     ap.add_argument("--work-dir", type=Path, default=Path("/workspace/work"))
-    ap.add_argument("--vocab-size", type=int, default=512)
-    ap.add_argument("--webcam-upsample", type=int, default=4)
-    ap.add_argument("--epochs", type=int, default=15)
-    ap.add_argument("--batch-size", type=int, default=8)
-    ap.add_argument("--grad-accum", type=int, default=4)
+    ap.add_argument("--vocab-size", type=int, default=1000)
+    ap.add_argument("--lm-sentences", type=int, default=300_000)
+    ap.add_argument("--lm-epochs", type=int, default=2)
+    ap.add_argument("--webcam-upsample", type=int, default=2)
+    ap.add_argument("--epochs", type=int, default=14)
+    ap.add_argument("--batch-size", type=int, default=6)
+    ap.add_argument("--grad-accum", type=int, default=5)
     ap.add_argument("--lr-encoder", type=float, default=6e-5)
     ap.add_argument("--lr-decoder", type=float, default=2e-4)
     ap.add_argument("--ctc-weight", type=float, default=0.3)
-    ap.add_argument("--push-hf", default="", help="Optional HF repo ID to upload the exported bundle to")
+    ap.add_argument("--push-hf", default="")
     args = ap.parse_args()
 
     from huggingface_hub import snapshot_download
     from safetensors.torch import load_file
+    import flare
+    from punctuation import Punctuator
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    amp_dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
     args.work_dir.mkdir(parents=True, exist_ok=True)
     base_dir = Path(snapshot_download(args.init_hf, local_dir=str(args.work_dir / "base_hf")))
 
@@ -135,9 +256,19 @@ def main() -> None:
     n_tw_val = sum(1 for e in val_entries if e.get("source") == "twitch_pl" or str(e.get("video_id", "")).startswith("tw_"))
     print(f"[runpod] train={len(train_entries)} (webcam={n_tw_train}) | val={len(val_entries)} (webcam={n_tw_val})", flush=True)
 
-    sp_path, dict_path = train_tokenizer(train_entries, args.work_dir / "tokenizer", vocab_size=args.vocab_size)
+    lm_sentences = fetch_polish_lm_sentences(args.work_dir / "lm_pl.txt", max_sentences=args.lm_sentences) if args.lm_sentences > 0 else []
+    sp_path, dict_path = train_tokenizer(train_entries, lm_sentences, args.work_dir / "tokenizer", vocab_size=args.vocab_size)
     symbols = load_symbols(dict_path)
     vocab_size = len(symbols)
+    print(f"[runpod] tokenizer ready: vocab={vocab_size}", flush=True)
+
+    model = FlarePolishModel(vocab_size=vocab_size).to(device)
+    model.encoder.load_state_dict(load_file(str(base_dir / "encoder.safetensors")))
+    print(f"[runpod] loaded encoder from {base_dir / 'encoder.safetensors'}", flush=True)
+
+    if lm_sentences and args.lm_epochs > 0:
+        pretrain_decoder_lm(model, lm_sentences, sp_path, symbols, device, amp_dtype, epochs=args.lm_epochs)
+        torch.cuda.empty_cache()
 
     train_ds = PolishVSRDataset(train_entries, sp_path, symbols, train=True)
     val_ds = PolishVSRDataset(val_entries, sp_path, symbols, train=False)
@@ -146,10 +277,6 @@ def main() -> None:
     val_loader = DataLoader(val_ds, batch_size=args.batch_size, shuffle=False, num_workers=2,
                             pin_memory=True, persistent_workers=True, collate_fn=collate_vsr)
 
-    model = FlarePolishModel(vocab_size=vocab_size).to(device)
-    model.encoder.load_state_dict(load_file(str(base_dir / "encoder.safetensors")))
-    print(f"[runpod] loaded encoder from {base_dir / 'encoder.safetensors'}", flush=True)
-
     optimizer = torch.optim.AdamW([
         {"params": list(model.encoder.parameters()), "lr": args.lr_encoder},
         {"params": list(model.decoder.parameters()) + list(model.ctc_proj.parameters()), "lr": args.lr_decoder},
@@ -157,7 +284,7 @@ def main() -> None:
 
     steps_per_epoch = max(1, len(train_loader) // args.grad_accum)
     total_steps = args.epochs * steps_per_epoch
-    warmup_steps = max(10, int(0.08 * total_steps))
+    warmup_steps = max(20, int(0.08 * total_steps))
     scheduler = torch.optim.lr_scheduler.LambdaLR(
         optimizer,
         lambda s: float(s + 1) / warmup_steps if s < warmup_steps
@@ -166,7 +293,6 @@ def main() -> None:
 
     best_val = float("inf")
     best_ckpt = args.work_dir / "best.pt"
-    amp_dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
 
     for epoch in range(args.epochs):
         model.train()
@@ -246,14 +372,43 @@ def main() -> None:
     model.load_state_dict(state["model"])
     export_speechless_bundle(
         model=model, dict_path=dict_path, support_dir=base_dir, out_dir=args.out_dir,
-        source_note=f"flare-large-pl-runpod-epoch-{state['epoch']+1}",
+        source_note=f"flare-large-pl-v3-lm-epoch-{state['epoch']+1}",
     )
     print(f"[runpod] exported bundle to {args.out_dir}", flush=True)
+    punct = Punctuator(args.out_dir)
+    print("[runpod] punct smoke:", repr(punct.format("cześć czy możemy przełożyć spotkanie na piątek")), flush=True)
+
+    # Full dual-domain evaluation (beam=10)
+    del model, optimizer, scheduler
+    torch.cuda.empty_cache()
+    loaded = flare.load(args.out_dir, device="cuda", beam=10)
+    webcam_val = [e for e in val_entries if e.get("source") == "twitch_pl" or str(e.get("video_id", "")).startswith("tw_")][:200]
+    sejm_val = [e for e in val_entries if not (e.get("source") == "twitch_pl" or str(e.get("video_id", "")).startswith("tw_"))][:200]
+    for label, subset in [("WEBCAM_IRL", webcam_val), ("SEJM", sejm_val)]:
+        if not subset:
+            continue
+        r_list, h_list = [], []
+        for e in subset:
+            k = e["key"]
+            with tarfile.open(e["shard"], "r") as tf:
+                lip = np.load(io.BytesIO(tf.extractfile(f"{k}.lip.npy").read()))
+                face = np.load(io.BytesIO(tf.extractfile(f"{k}.face.npy").read()))
+            r_list.append(e["text"])
+            h_list.append(loaded.transcribe(lip, face))
+        wer, cer = compute_wer_cer(r_list, h_list)
+        print(f"[eval {label}] {len(r_list)} clips (beam=10): WER={wer*100:.2f}% CER={cer*100:.2f}%", flush=True)
+        shown = 0
+        for r, h in zip(r_list, h_list):
+            if len(r.split()) >= 4:
+                print(f"  REF: {r}\n  HYP: {h}", flush=True)
+                shown += 1
+                if shown >= 6:
+                    break
 
     if args.push_hf:
         from huggingface_hub import HfApi
         HfApi().upload_folder(folder_path=str(args.out_dir), repo_id=args.push_hf, repo_type="model",
-                              commit_message="Update FLARE Large PL trained on RunPod (webcam + Sejm)")
+                              commit_message="Update FLARE Large PL v3 (Polish LM-pretrained decoder + ~25h webcam & Sejm)")
         print(f"[runpod] uploaded to https://huggingface.co/{args.push_hf}", flush=True)
 
 
